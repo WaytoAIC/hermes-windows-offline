@@ -169,6 +169,22 @@ def main() -> None:
     if (lock_uv, lock_git) != (pin_versions["uv"], pin_versions["git"]):
         log(f"NOTE install.ps1 pins uv {pin_versions['uv']} / git {pin_versions['git']}, lock has uv {lock_uv} / git {lock_git}; both are seeded")
 
+    # uv's `python install` (the bootstrap interpreter) fetches the *stripped* build of the same
+    # python-build-standalone release, which pm/lock.json does not pin. Seed it too, digest from GitHub.
+    try:
+        pbs = json.loads(http_get(f"https://api.github.com/repos/astral-sh/python-build-standalone/releases/tags/{py_build}",
+                                  accept="application/vnd.github+json", timeout=120))
+        digests = {a["name"]: (a.get("digest") or "").removeprefix("sha256:") for a in pbs.get("assets", [])}
+        for name, target, url, sha in [r for r in rows if r[0] == "python" and r[1].startswith("win32-")]:
+            stripped = url.rsplit("/", 1)[-1].replace("install_only.tar.gz", "install_only_stripped.tar.gz")
+            d = digests.get(stripped, "")
+            if re.fullmatch(r"[0-9a-f]{64}", d):
+                rows.append(("python-bootstrap", target, url.rsplit("/", 1)[0] + "/" + stripped, d))
+            else:
+                log(f"NOTE no digest for {stripped}; bootstrap Python will download online")
+    except Exception as exc:  # noqa: BLE001 - optional speed-up only
+        log(f"NOTE cannot list python-build-standalone {py_build}: {exc}; bootstrap Python will download online")
+
     cache = work / "artifacts"
     for name, target, url, sha in rows:
         fn = url.rsplit("/", 1)[-1]

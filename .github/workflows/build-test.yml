@@ -86,6 +86,18 @@ jobs:
           $code = $LASTEXITCODE
           "INSTALL_MINUTES=$([math]::Round($sw.Elapsed.TotalMinutes,1))" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
           if ($code) { throw "install-offline.ps1 exited $code" }
+      - name: Assert the bundled files were used (no online fallback)
+        run: |
+          $pkg = (Get-ChildItem C:\HermesSetup -Directory | Select-Object -First 1).FullName
+          $log = Get-ChildItem "$pkg\logs\install-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+          $text = Get-Content -Raw -Encoding UTF8 $log.FullName
+          $bad = @()
+          if ($text -match '这一来源失败') { $bad += 'bootstrap Python fell back to an online source' }
+          if ($text -match '-> downloading uv ') { $bad += 'official installer re-downloaded uv' }
+          if ($text -match '-> installing git ') { $bad += 'official installer re-downloaded git' }
+          if ($text -match 'Updating .* to the latest stable release') { $bad += 'official installer looked up GitHub releases' }
+          if ($bad) { $bad | ForEach-Object { Write-Host "::error::$_" }; throw ($bad -join '; ') }
+          Write-Host 'all bundled files used'
       - name: Smoke test in a fresh shell
         run: |
           $ErrorActionPreference = 'Continue'
@@ -141,8 +153,15 @@ jobs:
         run: |
           tag="offline-${{ needs.build.outputs.tag }}"
           notes=$(printf 'Hermes Agent %s Windows 离线安装包（国内加速）。\n\n- x64：普通 Intel/AMD 电脑\n- arm64：骁龙 ARM 笔记本\n\n下载后解压到 C:\\HermesSetup，双击 Install-Hermes.bat。装不上看包内 AGENTS.md。\n\n```\n%s\n```' "${{ needs.build.outputs.tag }}" "$(cat dist/*.sha256)")
-          gh release create "$tag" dist/*.zip dist/*.sha256 dist/build-info.json \
-            --repo "$GITHUB_REPOSITORY" --title "Hermes Windows 离线包 ${{ needs.build.outputs.tag }}" --notes "$notes"
+          title="Hermes Windows 离线包 ${{ needs.build.outputs.tag }}"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Same Hermes version rebuilt (installer fix): replace the assets in place.
+            gh release upload "$tag" dist/*.zip dist/*.sha256 dist/build-info.json --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$tag" --title "$title" --notes "$notes" --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$tag" dist/*.zip dist/*.sha256 dist/build-info.json \
+              --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
+          fi
 
   verify-release:
     # The agent path end to end: bootstrap.ps1 finds the release, downloads, checks the GitHub digest, installs.

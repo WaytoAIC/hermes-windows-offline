@@ -176,13 +176,18 @@ Write-Ok "Git $GitVersion 就位"
 $pyReq = "cpython-3.14-windows-$PyArch-none"
 Invoke-Exe { & $uvExe python find --managed-python --no-project $pyReq 2>$null } | Out-Null
 if ($LASTEXITCODE) {
-    $pyFile = Get-SeedFile 'python'
+    # uv 装的是 python-build-standalone 的 stripped 版（与 PM 用的 install_only 不是同一个文件），包内单独带了一份
+    $pyFile = Get-SeedFile 'python-bootstrap'
     $mirrorDir = Join-Path $env:TEMP "hermes-pbs-mirror-$PID"
-    New-Item -ItemType Directory -Force -Path (Join-Path $mirrorDir $PyBuildTag) | Out-Null
-    Copy-Item -LiteralPath $pyFile -Destination (Join-Path $mirrorDir "$PyBuildTag\$([IO.Path]::GetFileName($pyFile))")
-    $fileUrl = ([Uri](New-Object Uri($mirrorDir))).AbsoluteUri.TrimEnd('/')
+    $sources = @()
+    if ($pyFile) {
+        New-Item -ItemType Directory -Force -Path (Join-Path $mirrorDir $PyBuildTag) | Out-Null
+        Copy-Item -LiteralPath $pyFile -Destination (Join-Path $mirrorDir "$PyBuildTag\$([IO.Path]::GetFileName($pyFile))")
+        $sources += ([Uri](New-Object Uri($mirrorDir))).AbsoluteUri.TrimEnd('/')
+    }
+    $sources += @('https://registry.npmmirror.com/-/binary/python-build-standalone', '')
     $ok = $false
-    foreach ($src in @($fileUrl, 'https://registry.npmmirror.com/-/binary/python-build-standalone', '')) {
+    foreach ($src in $sources) {
         if ($src) { $env:UV_PYTHON_INSTALL_MIRROR = $src } else { Remove-Item env:UV_PYTHON_INSTALL_MIRROR -ErrorAction SilentlyContinue }
         Write-Log "安装引导 Python 3.14（来源: $(if ($src) { $src } else { '官方 GitHub' })）"
         Invoke-Exe { & $uvExe python install --no-bin --no-registry $pyReq 2>&1 } | ForEach-Object { Add-Content -LiteralPath $LogFile -Value "$_" -Encoding UTF8 }
