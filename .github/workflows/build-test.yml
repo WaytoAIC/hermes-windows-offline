@@ -143,3 +143,22 @@ jobs:
           notes=$(printf 'Hermes Agent %s Windows 离线安装包（国内加速）。\n\n- x64：普通 Intel/AMD 电脑\n- arm64：骁龙 ARM 笔记本\n\n下载后解压到 C:\\HermesSetup，双击 Install-Hermes.bat。装不上看包内 AGENTS.md。\n\n```\n%s\n```' "${{ needs.build.outputs.tag }}" "$(cat dist/*.sha256)")
           gh release create "$tag" dist/*.zip dist/*.sha256 dist/build-info.json \
             --repo "$GITHUB_REPOSITORY" --title "Hermes Windows 离线包 ${{ needs.build.outputs.tag }}" --notes "$notes"
+
+  verify-release:
+    # The agent path end to end: bootstrap.ps1 finds the release, downloads, checks the GitHub digest, installs.
+    needs: [build, release]
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.ps1 against the new release
+        run: |
+          $ErrorActionPreference = 'Continue'
+          & powershell -NoProfile -ExecutionPolicy Bypass -File .\bootstrap.ps1 -Tag "offline-${{ needs.build.outputs.tag }}" -NoSetup -NoPersistMirrors
+          if ($LASTEXITCODE) { throw "bootstrap.ps1 exited $LASTEXITCODE" }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:Path"
+          & hermes --version
+          if ($LASTEXITCODE) { throw "hermes --version exited $LASTEXITCODE" }

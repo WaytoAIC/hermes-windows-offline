@@ -76,6 +76,9 @@
 2. 解压到短路径，如 `C:\HermesSetup`
 3. 双击 `Install-Hermes.bat`，装完在新终端输入 `hermes`
 
+**🤖 交给 AI 助手装**：把本仓库链接丢给 Claude Code / Codex 等 Agent，说「帮我装 Hermes」。它会读 [AGENTS.md](AGENTS.md)，运行 `bootstrap.ps1` 自动判断架构、下载（GitHub 慢自动换国内加速镜像并按 SHA256 校验）、安装。
+**Give it to an AI agent**: point Claude Code / Codex at this repo and ask it to install Hermes — it follows [AGENTS.md](AGENTS.md) and runs `bootstrap.ps1`.
+
 装不上：双击 `Diagnose-Hermes.bat` 生成诊断报告；或让你的 AI 助手（Claude Code / Codex 等）读包里的 `AGENTS.md` 自动排查。
 
 ---
@@ -133,6 +136,8 @@ GitHub Actions builds both packages and installs them for real on Windows Server
 
 | Path | Purpose |
 |---|---|
+| `bootstrap.ps1` | 一键入口：选架构 → 下载并校验 → 安装 / one-command entry |
+| `AGENTS.md` | 给 AI 助手的安装决策与红线 / how an agent should install |
 | `package/` | 安装包文件模板 / package templates (`@@PACK_VERSION@@` placeholders) |
 | `package/AGENTS.md` | 给 AI 助手的排障手册 / troubleshooting runbook for AI agents |
 | `tools/build.py` | 打包脚本 / build script (stdlib only) |
