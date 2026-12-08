@@ -1,14 +1,14 @@
 # Third-party notices | 第三方组件说明
 
-Release packages redistribute the following components **unmodified**, byte-identical to the URLs and SHA256 pinned in Hermes Agent's `pm/lock.json` and `install.ps1`. Each package's `seed/seed-manifest.json` lists the exact file, upstream URL and SHA256.
-发布包中的以下组件均为**未修改**的原样再分发，与 Hermes Agent `pm/lock.json` / `install.ps1` 锁定的地址和 SHA256 完全一致；精确清单见每个包的 `seed/seed-manifest.json`。
+Release packages redistribute the following components **unmodified**, byte-identical to the URLs and SHA256 pinned in Hermes Agent's `pm/lock.json`, `install.ps1` and `install.sh`. Each package's `seed/seed-manifest.json` lists the exact file, upstream URL and SHA256.
+发布包中的以下组件均为**未修改**的原样再分发，与 Hermes Agent `pm/lock.json` / `install.ps1` / `install.sh` 锁定的地址和 SHA256 完全一致；精确清单见每个包的 `seed/seed-manifest.json`。
 
 | Component | License | Source |
 |---|---|---|
 | Hermes Agent (source checkout) | MIT | https://github.com/NousResearch/hermes-agent |
-| Hermes official `install.ps1` | MIT | https://hermesagent.com/install.ps1 |
+| Hermes official `install.ps1` / `install.sh` | MIT | https://hermesagent.com/install.ps1 · https://hermes-agent.nousresearch.com/install.sh |
 | Git for Windows (PortableGit) | GPL-2.0 (+ bundled components) | https://github.com/git-for-windows/git (source: https://github.com/git-for-windows/git/releases) |
-| FFmpeg (BtbN GPL build) | GPL-3.0 | https://github.com/BtbN/FFmpeg-Builds · source https://github.com/FFmpeg/FFmpeg |
+| FFmpeg (BtbN GPL build on Windows; martin-riedl.de build on macOS) | GPL-3.0 | https://github.com/BtbN/FFmpeg-Builds · https://ffmpeg.martin-riedl.de · source https://github.com/FFmpeg/FFmpeg |
 | GitHub CLI (gh) | MIT | https://github.com/cli/cli |
 | uv | MIT / Apache-2.0 | https://github.com/astral-sh/uv |
 | Python (python-build-standalone) | PSF-2.0 (+ bundled components) | https://github.com/astral-sh/python-build-standalone |

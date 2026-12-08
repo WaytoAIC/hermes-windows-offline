@@ -11,6 +11,14 @@ on:
         description: "Publish the packages as a GitHub Release when all tests pass"
         type: boolean
         default: false
+  workflow_call:   # auto-release.yml calls this when a new Hermes release appears
+    inputs:
+      version:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -38,6 +46,18 @@ jobs:
         with:
           name: pkg-arm64
           path: dist/Hermes-Windows-arm64-*
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-mac-arm64
+          path: dist/Hermes-macOS-arm64-*
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-mac-x64
+          path: dist/Hermes-macOS-x64-*
           compression-level: 0
           retention-days: 2
       - uses: actions/upload-artifact@v4
@@ -133,8 +153,84 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  test-mac:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-14, arch: arm64 }
+          - { os: macos-15-intel, arch: x64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-mac-${{ matrix.arch }}
+          path: ~/dl
+      - name: Verify package checksum
+        run: |
+          cd ~/dl
+          shasum -a 256 -c ./*.sha256
+      - name: Unpack like a student (~/HermesSetup)
+        run: |
+          mkdir -p ~/HermesSetup
+          tar -xzf ~/dl/*.tar.gz -C ~/HermesSetup
+          ls -la ~/HermesSetup/*
+      - name: Install (install-offline.sh, default mirrors)
+        run: |
+          pkg=$(ls -d ~/HermesSetup/Hermes-macOS-*)
+          start=$(date +%s)
+          bash "$pkg/install-offline.sh" --no-setup --no-persist-mirrors < /dev/null
+          echo "INSTALL_MINUTES=$(( ($(date +%s) - start) / 60 ))" >> "$GITHUB_STEP_SUMMARY"
+      - name: Assert the bundled files were used (no online fallback)
+        run: |
+          pkg=$(ls -d ~/HermesSetup/Hermes-macOS-*)
+          log=$(ls -t "$pkg"/logs/install-*.log | head -n 1)
+          bad=0
+          check() { if grep -Eq "$1" "$log"; then echo "::error::$2"; bad=1; fi; }
+          check '这一来源失败' 'bootstrap Python fell back to an online source'
+          check 'Downloading uv ' 'official installer re-downloaded uv'
+          check 'Downloading Python ' 'official installer re-downloaded the bootstrap Python'
+          check 'latest stable release' 'official installer looked up GitHub releases'
+          check 'Cloning ' 'official installer cloned from GitHub'
+          [ "$bad" = 0 ] || exit 1
+          echo 'all bundled files used'
+      - name: Smoke test in a fresh login shell
+        run: |
+          # The official installer wires PATH into the rc files of $SHELL; a fresh login shell of that kind must find hermes.
+          echo "login shell: $SHELL"
+          v=$(env -i HOME="$HOME" USER="$USER" SHELL="$SHELL" TERM=dumb "$SHELL" -lic 'hermes --version' 2>&1 | tail -n 3)
+          echo "$v"
+          echo "$v" | grep -qi hermes
+          echo "VERSION=$v" >> "$GITHUB_STEP_SUMMARY"
+      - name: Re-run installer (must be idempotent)
+        run: |
+          pkg=$(ls -d ~/HermesSetup/Hermes-macOS-*)
+          bash "$pkg/install-offline.sh" --no-setup --no-persist-mirrors < /dev/null
+      - name: Diagnose
+        if: always()
+        run: |
+          pkg=$(ls -d ~/HermesSetup/Hermes-macOS-* 2>/dev/null | head -n 1)
+          [ -z "$pkg" ] || bash "$pkg/diagnose.sh" || true
+          mkdir -p ~/collected
+          [ -z "$pkg" ] || cp -R "$pkg/logs" ~/collected/package-logs || true
+          cp -R ~/.hermes/logs ~/collected/hermes-logs 2>/dev/null || true
+          echo "COLLECTED=$HOME/collected" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.os }}
+          path: ${{ env.COLLECTED }}
+          if-no-files-found: warn
+          retention-days: 14
+
   release:
-    needs: [build, test]
+    needs: [build, test, test-mac]
     if: ${{ inputs.publish }}
     runs-on: ubuntu-latest
     steps:
@@ -152,14 +248,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="offline-${{ needs.build.outputs.tag }}"
-          notes=$(printf 'Hermes Agent %s Windows 离线安装包（国内加速）。\n\n- x64：普通 Intel/AMD 电脑\n- arm64：骁龙 ARM 笔记本\n\n下载后解压到 C:\\HermesSetup，双击 Install-Hermes.bat。装不上看包内 AGENTS.md。\n\n```\n%s\n```' "${{ needs.build.outputs.tag }}" "$(cat dist/*.sha256)")
-          title="Hermes Windows 离线包 ${{ needs.build.outputs.tag }}"
+          notes=$(printf 'Hermes Agent %s 离线安装包（国内加速）。\n\n**Windows**（.zip）\n- Hermes-Windows-x64：普通 Intel/AMD 电脑\n- Hermes-Windows-arm64：骁龙 ARM 笔记本\n\n解压到 C:\\HermesSetup，双击 Install-Hermes.bat。\n\n**macOS**（.tar.gz）\n- Hermes-macOS-arm64：Apple 芯片（M1–M5）\n- Hermes-macOS-x64：Intel 芯片\n\n双击解压，打开终端输入 bash 和空格，把 install-offline.sh 拖进去回车。\n\n装不上看包内 AGENTS.md。\n\n```\n%s\n```' "${{ needs.build.outputs.tag }}" "$(cat dist/*.sha256)")
+          title="Hermes 离线安装包 ${{ needs.build.outputs.tag }}（Windows / macOS）"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             # Same Hermes version rebuilt (installer fix): replace the assets in place.
-            gh release upload "$tag" dist/*.zip dist/*.sha256 dist/build-info.json --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$tag" dist/*.zip dist/*.tar.gz dist/*.sha256 dist/build-info.json --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$tag" --title "$title" --notes "$notes" --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$tag" dist/*.zip dist/*.sha256 dist/build-info.json \
+            gh release create "$tag" dist/*.zip dist/*.tar.gz dist/*.sha256 dist/build-info.json \
               --repo "$GITHUB_REPOSITORY" --title "$title" --notes "$notes"
           fi
 
@@ -181,3 +277,18 @@ jobs:
           $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:Path"
           & hermes --version
           if ($LASTEXITCODE) { throw "hermes --version exited $LASTEXITCODE" }
+
+  verify-release-mac:
+    # Same agent path on macOS: bootstrap.sh finds the release, downloads, checks the digest, installs.
+    needs: [build, release]
+    runs-on: macos-15
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.sh against the new release
+        run: |
+          bash ./bootstrap.sh --tag "offline-${{ needs.build.outputs.tag }}" --no-setup --no-persist-mirrors < /dev/null
+          "$HOME/.local/bin/hermes" --version

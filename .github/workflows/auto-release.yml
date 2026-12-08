@@ -1,0 +1,56 @@
+name: auto-release
+
+# Every day: if NousResearch/hermes-agent has a stable release we have not packaged yet
+# (no offline-<tag> release here), build + test on Windows and macOS and publish it.
+# Nothing to do on most days: the check job takes a few seconds.
+on:
+  schedule:
+    - cron: "17 1 * * *"   # 01:17 UTC = 09:17 Beijing
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild and republish even if offline-<tag> already exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      needed: ${{ steps.check.outputs.needed }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          FORCE: ${{ inputs.force || false }}
+        run: |
+          tag=$(gh api repos/NousResearch/hermes-agent/releases/latest --jq .tag_name)
+          if ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::unexpected latest tag '$tag'"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "offline-$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 && [ "$FORCE" != true ]; then
+            echo "offline-$tag already published; nothing to do"
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "new Hermes release $tag -> building offline packages"
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "Building offline packages for Hermes $tag" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  build-test-publish:
+    needs: check
+    if: needs.check.outputs.needed == 'true'
+    uses: ./.github/workflows/build-test.yml
+    with:
+      version: ${{ needs.check.outputs.tag }}
+      publish: true
+    secrets: inherit
