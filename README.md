@@ -112,7 +112,7 @@
 
 ### 自动更新与测试
 
-- **每天自动检查**官方是否发了新版本（北京时间 9:17）；有新版就自动打包，并在 Windows Server 2022、2025、Windows 11 ARM，以及 macOS 14、15（Apple 芯片）、macOS 15 Intel 上按学员步骤真实安装、冒烟测试、重复安装验证幂等，全部通过才发布 Release，再用一键入口从 Release 端到端装一遍
+- **每天自动检查**官方是否发了新版本（北京时间 9:17）；有新版就自动打包，并在 Windows Server 2022、2025、Windows 11 ARM，以及 macOS 15、26（Apple 芯片）、macOS 15 Intel 上按学员步骤真实安装、冒烟测试、重复安装验证幂等，全部通过才发布 Release，再用一键入口从 Release 端到端装一遍
 - 任何一步失败都不会发布，GitHub 会给仓库管理员发失败邮件
 
 **测不到的**：国内网速、360/火绒等杀毒拦截、中文用户名、企业管控的 Mac——这些需要真机验证，欢迎提 Issue 反馈。
@@ -140,7 +140,7 @@ Windows 10 1809+, Windows 11, Windows Server 2019+ (x64, ARM64, no admin rights)
 
 ### Updates and CI
 
-A scheduled workflow checks for a new Hermes release every day. When there is one, GitHub Actions builds all four packages and installs them for real on Windows Server 2022/2025, Windows 11 ARM, macOS 14/15 (Apple silicon) and macOS 15 Intel, then publishes the release and installs it once more through the bootstrap scripts. Not covered: mainland network speed, third-party antivirus, non-ASCII user names.
+A scheduled workflow checks for a new Hermes release every day. When there is one, GitHub Actions builds all four packages and installs them for real on Windows Server 2022/2025, Windows 11 ARM, macOS 15/26 (Apple silicon) and macOS 15 Intel, then publishes the release and installs it once more through the bootstrap scripts. Not covered: mainland network speed, third-party antivirus, non-ASCII user names.
 
 ---
 

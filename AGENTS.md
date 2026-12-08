@@ -80,7 +80,7 @@ bash bootstrap.sh --no-setup
 
 - `package/`（Windows）、`package-mac/`（macOS）：进安装包的文件模板，`@@PACK_VERSION@@` 等占位符由 `tools/build.py` 填充；各自的 `AGENTS.md` 是随包分发的排障手册。
 - `tools/build.py`：本地打包 `python3 -I tools/build.py --version latest --out dist [--platforms windows,macos]`（只用标准库）。
-- `.github/workflows/build-test.yml`：Actions → build-and-test。`publish=true` 时：打包 → Windows Server 2022/2025 + Windows 11 ARM + macOS 14/15 + macOS 15 Intel 实装测试 → 全过才发 Release `offline-<tag>` → 再用 `bootstrap.ps1` / `bootstrap.sh` 从 Release 端到端装一遍。
+- `.github/workflows/build-test.yml`：Actions → build-and-test。`publish=true` 时：打包 → Windows Server 2022/2025 + Windows 11 ARM + macOS 15/26 + macOS 15 Intel 实装测试 → 全过才发 Release `offline-<tag>` → 再用 `bootstrap.ps1` / `bootstrap.sh` 从 Release 端到端装一遍。
 - `.github/workflows/auto-release.yml`：每天 01:17 UTC 查官方最新稳定版，本仓库还没有 `offline-<tag>` 就调用 build-and-test 发布。Hermes 出新版不用人管；只有官方安装器结构变化（stage、store 路径、pin 变量名）才需要改 `install-offline.*` / `build.py`，那时自动发布会因测试失败而停住并发邮件。
 - 注意：公开仓库 60 天没有提交，GitHub 会自动停用定时任务（会提前发邮件），到 Actions 页面点一下重新启用即可。
 - 改 `.ps1` 保持 UTF-8 带 BOM（Windows PowerShell 5.1 才能正确读中文），`.gitattributes` 已对这些文件关闭换行转换；`.sh` / `.command` 保持 LF，且 macOS 自带 bash 3.2，不要用关联数组、`${var,,}`、`mapfile` 等新语法。
