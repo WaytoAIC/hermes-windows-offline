@@ -202,6 +202,8 @@ def main() -> None:
                 raise SystemExit(f"unrendered placeholder in {f}")
             (root / f).write_bytes(text.encode("utf-8"))
         shutil.copy2(work / "install.ps1", root / "official" / "install.ps1")
+        for f in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+            shutil.copy2(ROOT / f, root / f)
         shutil.copy2(git_zip, root / "seed" / "hermes-agent-git.zip")
         manifest = []
         for pkg, t, url, sha in rows:
