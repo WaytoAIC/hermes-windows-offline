@@ -59,22 +59,40 @@ else
     if [ "$TAG" = latest ]; then API="https://api.github.com/repos/$REPO/releases/latest"; else API="https://api.github.com/repos/$REPO/releases/tags/$TAG"; fi
     say "查询 Release：$API"
     TMPJ="$(mktemp)"
-    curl -fsSL --connect-timeout 15 -m 30 -H 'Accept: application/vnd.github+json' -H 'User-Agent: hermes-offline-bootstrap' "$API" -o "$TMPJ" \
-        || die B20-API "连不上 GitHub API。请从网盘等渠道下载 Hermes-macOS-$ARCH-*.tar.gz，再用 --file 运行本脚本"
-    # macOS 不一定有 python / jq：用系统自带的 JavaScript（osascript）解析 JSON
-    LIST="$(osascript -l JavaScript -e 'ObjC.import("Foundation"); function run(argv){ var s=$.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null).js; var r=JSON.parse(s); var o=["TAG\t"+r.tag_name]; (r.assets||[]).forEach(function(a){ o.push([a.name,(a.digest||"").replace(/^sha256:/,""),a.size,a.browser_download_url].join("\t")); }); return o.join("\n"); }' "$TMPJ" 2>/dev/null)"
+    AUTH=(); [ -z "${GITHUB_TOKEN:-}" ] || AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+    LIST=""
+    if curl -fsSL --connect-timeout 15 -m 30 -H 'Accept: application/vnd.github+json' -H 'User-Agent: hermes-offline-bootstrap' ${AUTH[@]+"${AUTH[@]}"} "$API" -o "$TMPJ"; then
+        # macOS 不一定有 python / jq：用系统自带的 JavaScript（osascript）解析 JSON
+        LIST="$(osascript -l JavaScript -e 'ObjC.import("Foundation"); function run(argv){ var s=$.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null).js; var r=JSON.parse(s); var o=["TAG\t"+r.tag_name]; (r.assets||[]).forEach(function(a){ o.push([a.name,(a.digest||"").replace(/^sha256:/,""),a.size,a.browser_download_url].join("\t")); }); return o.join("\n"); }' "$TMPJ" 2>/dev/null)"
+    fi
     rm -f "$TMPJ"
-    REL_TAG="$(printf '%s\n' "$LIST" | awk -F '\t' '$1=="TAG"{print $2}')"
-    ROW="$(printf '%s\n' "$LIST" | awk -F '\t' -v a="$ARCH" '$1 ~ "^Hermes-macOS-" a "-.*\\.tar\\.gz$" {print; exit}')"
-    [ -n "$ROW" ] || die B21-ASSET "Release ${REL_TAG:-?} 里没有 macOS $ARCH 安装包"
-    NAME="$(printf '%s' "$ROW" | cut -f1)"; WANT="$(printf '%s' "$ROW" | cut -f2)"
-    SIZE="$(printf '%s' "$ROW" | cut -f3)"; URL="$(printf '%s' "$ROW" | cut -f4)"
+    if [ -n "$LIST" ]; then
+        REL_TAG="$(printf '%s\n' "$LIST" | awk -F '\t' '$1=="TAG"{print $2}')"
+        ROW="$(printf '%s\n' "$LIST" | awk -F '\t' -v a="$ARCH" '$1 ~ "^Hermes-macOS-" a "-.*\\.tar\\.gz$" {print; exit}')"
+        [ -n "$ROW" ] || die B21-ASSET "Release ${REL_TAG:-?} 里没有 macOS $ARCH 安装包"
+        NAME="$(printf '%s' "$ROW" | cut -f1)"; WANT="$(printf '%s' "$ROW" | cut -f2)"
+        SIZE="$(printf '%s' "$ROW" | cut -f3)"; URL="$(printf '%s' "$ROW" | cut -f4)"
+    else
+        # API 不通或被限流（教室共用出口 IP 时常见 403）：改从 github.com 网页拿版本号，按命名规则拼出文件名
+        say "[!] GitHub API 不可用，改从 github.com 获取版本信息"
+        if [ "$TAG" = latest ]; then
+            REL_TAG="$(curl -fsSI --connect-timeout 15 -m 30 "https://github.com/$REPO/releases/latest" 2>/dev/null \
+                | tr -d '\r' | sed -n 's#^[Ll]ocation:.*/releases/tag/\([^/]*\)$#\1#p' | tail -n 1)"
+        else
+            REL_TAG="$TAG"
+        fi
+        printf '%s' "$REL_TAG" | grep -Eq '^offline-v[0-9]+\.[0-9]+\.[0-9]+$' \
+            || die B20-API "连不上 GitHub。请从网盘等渠道下载 Hermes-macOS-$ARCH-*.tar.gz，再用 --file 运行本脚本"
+        NAME="Hermes-macOS-$ARCH-${REL_TAG#offline-}.tar.gz"
+        URL="https://github.com/$REPO/releases/download/$REL_TAG/$NAME"
+        SIZE=0 WANT=""
+    fi
     if ! printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$'; then
-        SHA_URL="$(printf '%s\n' "$LIST" | awk -F '\t' -v n="$NAME.sha256" '$1==n {print $4; exit}')"
-        [ -z "$SHA_URL" ] || WANT="$(curl -fsSL -m 30 "$SHA_URL" 2>/dev/null | cut -d' ' -f1)"
+        # 校验值只从 github.com 本站取（不走加速镜像），镜像下载的文件必须与它一致
+        WANT="$(curl -fsSL --connect-timeout 15 -m 30 "$URL.sha256" 2>/dev/null | cut -d' ' -f1 | tr 'A-F' 'a-f')"
     fi
     printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$' || die B22-DIGEST "拿不到官方 SHA256，出于安全不下载（镜像无法校验）"
-    say "Release ${REL_TAG}：${NAME}（$((SIZE / 1048576)) MB）"
+    if [ "$SIZE" -gt 0 ]; then say "Release ${REL_TAG}：${NAME}（$((SIZE / 1048576)) MB）"; else say "Release ${REL_TAG}：${NAME}"; fi
 
     DL="$HOME/Downloads"; [ -d "$DL" ] || DL="${TMPDIR:-/tmp}"
     PKG_FILE="$DL/$NAME"
@@ -89,7 +107,7 @@ else
             curl -L -C - --fail --retry 3 --retry-delay 5 --connect-timeout 20 -m "$lim" -o "$PKG_FILE" "$src" || true
             if [ -f "$PKG_FILE" ] && [ "$(hash_of "$PKG_FILE")" = "$WANT" ]; then okdl=true; break; fi
             have="$(stat -f %z "$PKG_FILE" 2>/dev/null || echo 0)"
-            [ "$have" -lt "$SIZE" ] || rm -f "$PKG_FILE"   # 完整但哈希不对 = 坏/被篡改，丢掉
+            [ "$SIZE" -eq 0 ] || [ "$have" -lt "$SIZE" ] || rm -f "$PKG_FILE"   # 完整但哈希不对 = 坏/被篡改，丢掉
             say "[!] 这个来源没完成，换下一个"
         done
         [ "$okdl" = true ] || die B23-DOWNLOAD "所有来源都下载失败。请手动下载后用 --file 运行"

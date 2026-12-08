@@ -65,30 +65,43 @@ if ($ZipPath) {
 } else {
     $api = if ($Tag -eq 'latest') { "https://api.github.com/repos/$Repo/releases/latest" } else { "https://api.github.com/repos/$Repo/releases/tags/$Tag" }
     Say "查询 Release：$api"
-    try {
-        $rel = Invoke-RestMethod -Uri $api -Headers @{ 'User-Agent' = 'hermes-offline-bootstrap'; Accept = 'application/vnd.github+json' } -TimeoutSec 30
-    } catch {
-        Die 'B20-API' "连不上 GitHub API（$($_.Exception.Message)）。请从网盘等渠道下载 Hermes-Windows-$Arch-*.zip，再用 -ZipPath 运行本脚本"
-    }
-    $asset = $rel.assets | Where-Object { $_.name -like "Hermes-Windows-$Arch-*.zip" } | Select-Object -First 1
-    if (-not $asset) { Die 'B21-ASSET' "Release $($rel.tag_name) 里没有 $Arch 安装包" }
-    $want = "$($asset.digest)" -replace '^sha256:', ''
-    if ($want -notmatch '^[0-9a-f]{64}$') {
-        $shaAsset = $rel.assets | Where-Object { $_.name -eq "$($asset.name).sha256" } | Select-Object -First 1
-        if ($shaAsset) {
-            try { $want = ((Invoke-RestMethod -Uri $shaAsset.browser_download_url -TimeoutSec 30) -split '\s+')[0].ToLowerInvariant() } catch { }
+    $hdr = @{ 'User-Agent' = 'hermes-offline-bootstrap'; Accept = 'application/vnd.github+json' }
+    if ($env:GITHUB_TOKEN) { $hdr['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+    $rel = $null
+    try { $rel = Invoke-RestMethod -Uri $api -Headers $hdr -TimeoutSec 30 } catch { Say "[!] GitHub API 不可用（$($_.Exception.Message)），改从 github.com 获取版本信息" 'Yellow' }
+    if ($rel) {
+        $asset = $rel.assets | Where-Object { $_.name -like "Hermes-Windows-$Arch-*.zip" } | Select-Object -First 1
+        if (-not $asset) { Die 'B21-ASSET' "Release $($rel.tag_name) 里没有 $Arch 安装包" }
+        $relTag = $rel.tag_name; $assetName = $asset.name; $assetUrl = $asset.browser_download_url; $assetSize = [int64]$asset.size
+        $want = "$($asset.digest)" -replace '^sha256:', ''
+    } else {
+        # API 不通或被限流（教室共用出口 IP 时常见 403）：从 github.com 的 latest 跳转拿版本号，按命名规则拼出文件名
+        $relTag = $Tag
+        if ($Tag -eq 'latest') {
+            $relTag = ''
+            $loc = (& $curl -fsSI --connect-timeout 15 -m 30 "https://github.com/$Repo/releases/latest" 2>$null) | Where-Object { $_ -match '^[Ll]ocation:' } | Select-Object -Last 1
+            if ($loc -match '/releases/tag/([^/\s]+)') { $relTag = $Matches[1] }
         }
+        if ($relTag -notmatch '^offline-v\d+\.\d+\.\d+$') { Die 'B20-API' "连不上 GitHub。请从网盘等渠道下载 Hermes-Windows-$Arch-*.zip，再用 -ZipPath 运行本脚本" }
+        $assetName = "Hermes-Windows-$Arch-$($relTag -replace '^offline-', '').zip"
+        $assetUrl = "https://github.com/$Repo/releases/download/$relTag/$assetName"
+        $assetSize = [int64]0; $want = ''
+    }
+    if ($want -notmatch '^[0-9a-f]{64}$') {
+        # 校验值只从 github.com 本站取（不走加速镜像），镜像下载的文件必须与它一致
+        $shaText = (& $curl -fsSL --connect-timeout 15 -m 30 "$assetUrl.sha256" 2>$null) | Out-String
+        $want = (($shaText.Trim() -split '\s+')[0]).ToLowerInvariant()
     }
     if ($want -notmatch '^[0-9a-f]{64}$') { Die 'B22-DIGEST' "拿不到官方 SHA256，出于安全不下载（镜像无法校验）" }
-    Say ("Release {0}：{1}（{2:N0} MB）" -f $rel.tag_name, $asset.name, ($asset.size / 1MB))
+    if ($assetSize -gt 0) { Say ("Release {0}：{1}（{2:N0} MB）" -f $relTag, $assetName, ($assetSize / 1MB)) } else { Say "Release ${relTag}：$assetName" }
 
     $dlDir = Join-Path $env:USERPROFILE 'Downloads'
     if (-not (Test-Path $dlDir)) { $dlDir = $env:TEMP }
-    $zip = Join-Path $dlDir $asset.name
+    $zip = Join-Path $dlDir $assetName
     if ((Test-Path -LiteralPath $zip) -and (Get-Hash $zip) -eq $want) {
         Say "已有完整的下载文件，跳过下载" 'Green'
     } else {
-        $direct = $asset.browser_download_url
+        $direct = $assetUrl
         $sources = @($direct) + @($Proxies | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('/') + '/' + $direct })
         $ok = $false
         foreach ($src in $sources) {
@@ -100,7 +113,7 @@ if ($ZipPath) {
             $ErrorActionPreference = $old
             if ((Test-Path -LiteralPath $zip) -and (Get-Hash $zip) -eq $want) { $ok = $true; break }
             $size = if (Test-Path -LiteralPath $zip) { (Get-Item -LiteralPath $zip).Length } else { 0 }
-            if ($size -ge $asset.size) { Remove-Item -LiteralPath $zip -Force }   # 完整但哈希不对 = 坏/被篡改，丢掉
+            if ($assetSize -gt 0 -and $size -ge $assetSize) { Remove-Item -LiteralPath $zip -Force }   # 完整但哈希不对 = 坏/被篡改，丢掉
             Say "[!] 这个来源没完成，换下一个" 'Yellow'
         }
         if (-not $ok) { Die 'B23-DOWNLOAD' "所有来源都下载失败。请手动下载后用 -ZipPath 运行" }

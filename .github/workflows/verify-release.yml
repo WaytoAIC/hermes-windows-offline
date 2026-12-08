@@ -1,0 +1,71 @@
+name: verify-release
+
+# Install a published release the way an agent would: bootstrap.ps1 on Windows, bootstrap.sh on macOS
+# (find the release, download, check the GitHub digest, install). One run per OS forces the
+# no-API path (github.com redirect + .sha256 file), which classrooms behind one rate-limited IP hit.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. offline-v1.0.0"
+        required: true
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, api: "true" }
+          - { os: windows-2025, api: "false" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.ps1 against the release (GitHub API ${{ matrix.api }})
+        run: |
+          $ErrorActionPreference = 'Continue'
+          if ('${{ matrix.api }}' -eq 'false') {
+            # Simulate a blocked / rate-limited API (keeps the UTF-8 BOM).
+            $t = [IO.File]::ReadAllText("$PWD\bootstrap.ps1").Replace('https://api.github.com/repos', 'https://api.invalid/repos')
+            [IO.File]::WriteAllText("$PWD\bootstrap.ps1", $t, (New-Object Text.UTF8Encoding($true)))
+          }
+          & powershell -NoProfile -ExecutionPolicy Bypass -File .\bootstrap.ps1 -Tag "${{ inputs.tag }}" -NoSetup -NoPersistMirrors
+          if ($LASTEXITCODE) { throw "bootstrap.ps1 exited $LASTEXITCODE" }
+          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:Path"
+          & hermes --version
+          if ($LASTEXITCODE) { throw "hermes --version exited $LASTEXITCODE" }
+
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, api: "true" }
+          - { os: macos-15-intel, api: "false" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: bootstrap.sh against the release (GitHub API ${{ matrix.api }})
+        run: |
+          if [ "${{ matrix.api }}" = false ]; then
+            # Simulate a blocked / rate-limited API: point it at a host that does not exist.
+            sed -i '' 's#https://api.github.com/repos#https://api.invalid/repos#g' bootstrap.sh
+          fi
+          bash ./bootstrap.sh --tag "${{ inputs.tag }}" --no-setup --no-persist-mirrors < /dev/null
+          "$HOME/.local/bin/hermes" --version

@@ -261,35 +261,8 @@ jobs:
           fi
 
   verify-release:
-    # The agent path end to end: bootstrap.ps1 finds the release, downloads, checks the GitHub digest, installs.
+    # The agent path end to end, from the published release: bootstrap.ps1 / bootstrap.sh.
     needs: [build, release]
-    runs-on: windows-2022
-    timeout-minutes: 75
-    defaults:
-      run:
-        shell: powershell
-    steps:
-      - uses: actions/checkout@v4
-      - name: bootstrap.ps1 against the new release
-        run: |
-          $ErrorActionPreference = 'Continue'
-          & powershell -NoProfile -ExecutionPolicy Bypass -File .\bootstrap.ps1 -Tag "offline-${{ needs.build.outputs.tag }}" -NoSetup -NoPersistMirrors
-          if ($LASTEXITCODE) { throw "bootstrap.ps1 exited $LASTEXITCODE" }
-          $env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ";$env:Path"
-          & hermes --version
-          if ($LASTEXITCODE) { throw "hermes --version exited $LASTEXITCODE" }
-
-  verify-release-mac:
-    # Same agent path on macOS: bootstrap.sh finds the release, downloads, checks the digest, installs.
-    needs: [build, release]
-    runs-on: macos-15
-    timeout-minutes: 75
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@v4
-      - name: bootstrap.sh against the new release
-        run: |
-          bash ./bootstrap.sh --tag "offline-${{ needs.build.outputs.tag }}" --no-setup --no-persist-mirrors < /dev/null
-          "$HOME/.local/bin/hermes" --version
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      tag: offline-${{ needs.build.outputs.tag }}

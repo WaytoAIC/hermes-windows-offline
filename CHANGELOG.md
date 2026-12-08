@@ -3,6 +3,7 @@
 ## Unreleased
 
 - 新增 macOS 安装包（Apple 芯片 arm64 + Intel x64）、`bootstrap.sh` 一键入口、Mac 版排障手册与诊断脚本；CI 增加 macOS 15/26 与 macOS 15 Intel 实装测试。
+- 一键入口在 GitHub API 不可用或被限流时，改从 github.com 获取版本与校验值（教室共用 IP 常见）。
 - 新增每日自动检查：官方发新版后自动打包、全平台实装测试、通过即发布。
 - Added macOS packages (arm64 + x64), `bootstrap.sh`, macOS runbook and diagnostics; CI installs on macOS 15/26 and macOS 15 Intel. A daily workflow now builds, tests and publishes new Hermes releases automatically.
 
