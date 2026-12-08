@@ -204,9 +204,10 @@ jobs:
         run: |
           # The official installer wires PATH into the rc files of $SHELL; a fresh login shell of that kind must find hermes.
           echo "login shell: $SHELL"
-          v=$(env -i HOME="$HOME" USER="$USER" SHELL="$SHELL" TERM=dumb "$SHELL" -lic 'hermes --version' 2>&1 | tail -n 3)
-          echo "$v"
-          echo "$v" | grep -qi hermes
+          out=$(env -i HOME="$HOME" USER="$USER" SHELL="$SHELL" TERM=dumb "$SHELL" -lic 'hermes --version' 2>&1)
+          echo "$out"
+          v=$(echo "$out" | grep -i 'hermes' | head -n 1)
+          [ -n "$v" ] || { echo "::error::hermes --version printed no version line"; exit 1; }
           echo "VERSION=$v" >> "$GITHUB_STEP_SUMMARY"
       - name: Re-run installer (must be idempotent)
         run: |
