@@ -52,7 +52,7 @@ die()  {
 # 把命令输出只写进日志（安静模式）
 quiet() { "$@" >> "$LOG_FILE" 2>&1; }
 
-log "Hermes Agent macOS 离线安装包 $PACK_VERSION（日志: $LOG_FILE）"
+log "Hermes Agent macOS 离线安装包 ${PACK_VERSION}（日志: ${LOG_FILE}）"
 
 # ---------------------------------------------------------------- 0. 预检
 [ "$(uname -s)" = Darwin ] || die E01-OS "这个包只给 macOS 用。Linux 请用官方 install.sh，Windows 请用 Hermes-Windows 包。"
@@ -79,7 +79,7 @@ fi
 MAC_MAJOR="${MAC_VER%%.*}"
 MAC_MINOR="$(printf '%s' "$MAC_VER" | cut -d. -f2)"; MAC_MINOR="${MAC_MINOR:-0}"
 if [ "${MAC_MAJOR:-0}" -lt 12 ]; then
-    die E01-OS "需要 macOS 12 或更新版本（当前 $MAC_VER）。请先在「系统设置 → 通用 → 软件更新」里升级。"
+    die E01-OS "需要 macOS 12 或更新版本（当前 ${MAC_VER}）。请先在「系统设置 → 通用 → 软件更新」里升级。"
 elif [ "$MAC_MAJOR" -lt 13 ] || { [ "$MAC_MAJOR" -eq 13 ] && [ "$MAC_MINOR" -lt 5 ]; }; then
     warn "macOS $MAC_VER 偏旧，Node.js 26 官方要求 13.5 以上，浏览器、前端相关功能可能装不上；能升级系统最好先升级"
 fi
@@ -105,9 +105,9 @@ COUNT=0
 while IFS="$(printf '\t')" read -r pkg _ sha file; do
     [ -n "$pkg" ] || continue
     p="$SEED/tools/fetch-$sha/$file"
-    [ -f "$p" ] || die E05-SEED "缺文件 $p，请重新完整解压安装包"
+    [ -f "$p" ] || die E05-SEED "缺文件 ${p}，请重新完整解压安装包"
     h="$(shasum -a 256 "$p" | cut -d' ' -f1)"
-    [ "$h" = "$sha" ] || die E05-SEED "文件损坏 $file（哈希不符）。请重新下载安装包。"
+    [ "$h" = "$sha" ] || die E05-SEED "文件损坏 ${file}（哈希不符）。请重新下载安装包。"
     COUNT=$((COUNT + 1))
 done < "$SEED/seed-manifest.tsv"
 ok "$COUNT 个依赖文件校验通过"
@@ -146,7 +146,7 @@ if [ "$PERSIST" = true ] && [ -n "$PERSIST_LINES" ]; then
     for rc in $rcs; do
         if [ -f "$rc" ] && grep -q '# >>> Hermes 国内镜像 >>>' "$rc" 2>/dev/null; then continue; fi
         printf '\n# >>> Hermes 国内镜像 >>>\n%s# <<< Hermes 国内镜像 <<<\n' "$PERSIST_LINES" >> "$rc" \
-            && log "镜像设置已写入 $rc（以后 hermes update 也走国内源）"
+            && log "镜像设置已写入 ${rc}（以后 hermes update 也走国内源）"
     done
 fi
 
@@ -214,7 +214,7 @@ if ! "$UV" python find --managed-python --no-project "$PY_REQ" >/dev/null 2>&1; 
     py_ok=false
     for src in $sources; do
         if [ "$src" = OFFICIAL ]; then unset UV_PYTHON_INSTALL_MIRROR; label='官方 GitHub'; else export UV_PYTHON_INSTALL_MIRROR="$src"; label="$src"; fi
-        log "安装引导 Python 3.14（来源: $label）"
+        log "安装引导 Python 3.14（来源: ${label}）"
         if quiet "$UV" python install --no-bin --no-registry "$PY_REQ"; then py_ok=true; break; fi
         warn "这一来源失败，换下一个"
     done
@@ -263,7 +263,7 @@ set -- --non-interactive
 log "运行官方安装器（依赖已预置；Python 包走 $MIRROR 镜像，前端包走 npmmirror）。首次约 5-20 分钟..."
 /bin/bash "$ROOT/official/install.sh" "$@" 2>&1 | tee -a "$LOG_FILE"
 code="${PIPESTATUS[0]}"
-[ "$code" -eq 0 ] || die E30-OFFICIAL "官方安装器失败（退出码 $code）。日志里最后一个 ✗ 行就是原因。"
+[ "$code" -eq 0 ] || die E30-OFFICIAL "官方安装器失败（退出码 ${code}）。日志里最后一个 ✗ 行就是原因。"
 
 # ---------------------------------------------------------------- 6. 验证
 HERMES=""

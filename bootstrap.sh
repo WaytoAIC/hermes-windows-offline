@@ -74,7 +74,7 @@ else
         [ -z "$SHA_URL" ] || WANT="$(curl -fsSL -m 30 "$SHA_URL" 2>/dev/null | cut -d' ' -f1)"
     fi
     printf '%s' "$WANT" | grep -Eq '^[0-9a-f]{64}$' || die B22-DIGEST "拿不到官方 SHA256，出于安全不下载（镜像无法校验）"
-    say "Release $REL_TAG：$NAME（$((SIZE / 1048576)) MB）"
+    say "Release ${REL_TAG}：${NAME}（$((SIZE / 1048576)) MB）"
 
     DL="$HOME/Downloads"; [ -d "$DL" ] || DL="${TMPDIR:-/tmp}"
     PKG_FILE="$DL/$NAME"
@@ -99,7 +99,7 @@ fi
 
 # ---- 3. 解压
 NAME="$(basename "$PKG_FILE")"; NAME="${NAME%.tar.gz}"
-case "$NAME" in Hermes-macOS-"$ARCH"-*) ;; *) die B02-ARCH "$NAME 不是给这台 Mac（$ARCH）的安装包" ;; esac
+case "$NAME" in Hermes-macOS-"$ARCH"-*) ;; *) die B02-ARCH "$NAME 不是给这台 Mac（${ARCH}）的安装包" ;; esac
 PKG="$DEST/$NAME"
 if [ ! -f "$PKG/install-offline.sh" ]; then
     say "解压到 $DEST ..."
