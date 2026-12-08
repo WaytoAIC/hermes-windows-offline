@@ -1,0 +1,145 @@
+name: build-and-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Hermes release tag (e.g. v0.23.6) or 'latest'"
+        default: latest
+        required: true
+      publish:
+        description: "Publish the packages as a GitHub Release when all tests pass"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      tag: ${{ steps.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build offline packages
+        id: build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 -I tools/build.py --version "${{ inputs.version }}" --out dist --work "${{ runner.temp }}/work"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-x64
+          path: dist/Hermes-Windows-x64-*
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pkg-arm64
+          path: dist/Hermes-Windows-arm64-*
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-info
+          path: dist/build-info.json
+          retention-days: 30
+
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-2022, arch: x64 }
+          - { os: windows-2025, arch: x64 }
+          - { os: windows-11-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: powershell   # Windows PowerShell 5.1, same as a student's machine
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: pkg-${{ matrix.arch }}
+          path: C:\dl
+      - name: Verify package checksum
+        run: |
+          $line = Get-Content (Get-ChildItem C:\dl\*.sha256 | Select-Object -First 1).FullName
+          $want, $file = $line -split '\s+', 2
+          $got = (Get-FileHash -Algorithm SHA256 (Join-Path C:\dl $file.Trim())).Hash.ToLowerInvariant()
+          if ($got -ne $want) { throw "zip sha256 mismatch: $got vs $want" }
+          Write-Host "sha256 ok $got"
+      - name: Unzip like a student (C:\HermesSetup)
+        run: |
+          $zip = (Get-ChildItem C:\dl\*.zip | Select-Object -First 1).FullName
+          Expand-Archive -LiteralPath $zip -DestinationPath C:\HermesSetup -Force
+          Get-ChildItem C:\HermesSetup
+      - name: Install (install-offline.ps1, default mirrors)
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $pkg = (Get-ChildItem C:\HermesSetup -Directory | Select-Object -First 1).FullName
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\install-offline.ps1" -NoSetup -NoPersistMirrors
+          $code = $LASTEXITCODE
+          "INSTALL_MINUTES=$([math]::Round($sw.Elapsed.TotalMinutes,1))" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+          if ($code) { throw "install-offline.ps1 exited $code" }
+      - name: Smoke test in a fresh shell
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $userPath = [Environment]::GetEnvironmentVariable('Path','User')
+          $env:Path = "$userPath;$env:Path"
+          $cmd = Get-Command hermes -ErrorAction Stop
+          Write-Host "hermes resolved to $($cmd.Source)"
+          $v = (& hermes --version 2>&1 | Out-String).Trim()
+          Write-Host $v
+          if ($LASTEXITCODE) { throw "hermes --version exited $LASTEXITCODE" }
+          "VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - name: Re-run installer (must be idempotent)
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $pkg = (Get-ChildItem C:\HermesSetup -Directory | Select-Object -First 1).FullName
+          & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\install-offline.ps1" -NoSetup -NoPersistMirrors
+          if ($LASTEXITCODE) { throw "second run exited $LASTEXITCODE" }
+      - name: Diagnose
+        if: always()
+        run: |
+          $pkg = (Get-ChildItem C:\HermesSetup -Directory -ErrorAction SilentlyContinue | Select-Object -First 1).FullName
+          $ErrorActionPreference = 'Continue'
+          if ($pkg) { & powershell -NoProfile -ExecutionPolicy Bypass -File "$pkg\diagnose.ps1" }
+          New-Item -ItemType Directory -Force C:\collected | Out-Null
+          if ($pkg) { Copy-Item "$pkg\logs" C:\collected\package-logs -Recurse -ErrorAction SilentlyContinue }
+          Copy-Item "$env:LOCALAPPDATA\hermes\logs" C:\collected\hermes-logs -Recurse -ErrorAction SilentlyContinue
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ matrix.os }}
+          path: C:\collected
+          if-no-files-found: warn
+          retention-days: 14
+
+  release:
+    needs: [build, test]
+    if: ${{ inputs.publish }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: pkg-*
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-info
+          path: dist
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tag="offline-${{ needs.build.outputs.tag }}"
+          notes=$(printf 'Hermes Agent %s Windows 离线安装包（国内加速）。\n\n- x64：普通 Intel/AMD 电脑\n- arm64：骁龙 ARM 笔记本\n\n下载后解压到 C:\\HermesSetup，双击 Install-Hermes.bat。装不上看包内 AGENTS.md。\n\n```\n%s\n```' "${{ needs.build.outputs.tag }}" "$(cat dist/*.sha256)")
+          gh release create "$tag" dist/*.zip dist/*.sha256 dist/build-info.json \
+            --repo "$GITHUB_REPOSITORY" --title "Hermes Windows 离线包 ${{ needs.build.outputs.tag }}" --notes "$notes"
